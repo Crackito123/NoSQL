@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Démo avant/après — CyberCorp (Neo4j)</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  :root{
+    --bg:#f6f8fc; --card:#ffffff; --line:#dbe3f0; --ink:#12203a; --muted:#5b6b85;
+    --accent:#2563eb; --accent2:#7c3aed; --red:#e11d48; --green:#059669;
+    --mono:"Cascadia Code","JetBrains Mono",Consolas,monospace;
+    --sans:"Segoe UI",system-ui,-apple-system,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--ink);font-family:var(--sans);min-height:100vh;padding:26px 3vw}
+  header{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;margin-bottom:18px}
+  header h1{font-size:clamp(20px,2.4vw,30px);letter-spacing:-.02em}
+  header h1 span{background:linear-gradient(90deg,var(--accent),var(--accent2));
+    -webkit-background-clip:text;background-clip:text;color:transparent}
+  header .sub{color:var(--muted);font-size:14px}
+  .wrap{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(320px,1fr);gap:18px;align-items:start}
+  @media(max-width:980px){.wrap{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;
+    box-shadow:0 8px 28px rgba(20,40,80,.07)}
+  .card h2{font-size:13px;font-family:var(--mono);text-transform:uppercase;letter-spacing:.14em;
+    color:var(--accent);margin-bottom:12px}
+
+  /* ---- graph ---- */
+  svg{width:100%;height:auto;display:block}
+  .edge{stroke:#9fb0c9;stroke-width:2.5;fill:none;marker-end:url(#arrow)}
+  .edge.attack{stroke:var(--red);stroke-width:4;marker-end:url(#arrowRed);
+    stroke-dasharray:10 7;animation:flow 1s linear infinite}
+  .edge.dead{stroke:#cbd5e1;stroke-dasharray:4 6;opacity:.55;marker-end:url(#arrow)}
+  @keyframes flow{to{stroke-dashoffset:-17}}
+  .node rect{fill:#fff;stroke:var(--line);stroke-width:1.5;rx:12}
+  .node.crit rect{stroke:var(--red);stroke-width:2}
+  .node.start rect{stroke:var(--accent);stroke-width:2.5}
+  .node.onpath rect{fill:#fff1f2}
+  .node.safe rect{fill:#ecfdf5;stroke:var(--green)}
+  .node text{font-family:var(--mono)}
+  .nname{font-size:15px;font-weight:700;fill:var(--ink)}
+  .ntype{font-size:10.5px;fill:var(--muted)}
+  .ncve{font-size:10px;fill:var(--red);font-weight:700}
+  .scissors{font-size:22px;cursor:default;opacity:0;transition:.3s}
+  .scissors.on{opacity:1}
+  .elabel{font-family:var(--mono);font-size:10px;fill:#8194b3}
+
+  /* ---- side panel ---- */
+  pre{background:#0e1626;color:#dbe7ff;border-radius:12px;padding:14px 16px;font-family:var(--mono);
+    font-size:12.5px;line-height:1.55;overflow-x:auto;margin-bottom:12px}
+  pre .k{color:#7dd3fc}pre .s{color:#fca5a5}pre .c{color:#64748b}
+  .result{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:10px}
+  .result .lbl{font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);margin-bottom:6px}
+  .pathline{font-family:var(--mono);font-size:13px;margin:3px 0}
+  .pathline b{color:var(--red)}
+  .count{font-size:30px;font-weight:800;font-family:var(--mono);line-height:1.1}
+  .count.bad{color:var(--red)} .count.ok{color:var(--green)}
+  .badge{display:inline-block;font-family:var(--mono);font-size:11px;padding:3px 10px;border-radius:999px;margin-left:8px;vertical-align:middle}
+  .badge.bad{background:rgba(225,29,72,.12);color:#be123c}
+  .badge.ok{background:rgba(5,150,105,.12);color:#047857}
+
+  .btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+  button{font-family:var(--sans);font-size:14.5px;font-weight:600;border:none;border-radius:12px;
+    padding:12px 18px;cursor:pointer;transition:.15s;box-shadow:0 4px 14px rgba(20,40,80,.12)}
+  button:hover{transform:translateY(-1px)}
+  button:disabled{opacity:.45;cursor:not-allowed;transform:none}
+  #btn-cut{background:linear-gradient(100deg,#e11d48,#be123c);color:#fff}
+  #btn-cut2{background:linear-gradient(100deg,#d97706,#b45309);color:#fff}
+  #btn-reset{background:#fff;color:var(--ink);border:1px solid var(--line)}
+  .cypher-live{margin-top:12px;display:none}
+  .cypher-live.on{display:block}
+  .hintk{color:var(--muted);font-size:12px;margin-top:10px}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>⚔️ Démo <span>avant / après sécurisation</span> — CyberCorp</h1>
+  <div class="sub">Hypothèse : PC-ALICE compromis (phishing) · relations <code>CONNECTED_TO</code> · Groupe 7</div>
+</header>
+
+<div class="wrap">
+
+  <div class="card">
+    <h2>Graphe réseau (chemins d'attaque en direct)</h2>
+    <svg viewBox="0 0 1000 560" id="g">
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="#9fb0c9"/>
+        </marker>
+        <marker id="arrowRed" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="#e11d48"/>
+        </marker>
+      </defs>
+      <g id="edges"></g>
+      <g id="nodes"></g>
+    </svg>
+  </div>
+
+  <div>
+    <div class="card" style="margin-bottom:16px">
+      <h2>Requête d'analyse (Livrable 2 — B1/B2)</h2>
+      <pre><span class="k">MATCH</span> path = (:Machine {name:<span class="s">"PC-ALICE"</span>})
+        -[:CONNECTED_TO*1..5]-&gt;(t:Machine)
+<span class="k">WHERE</span> t.criticality = <span class="s">"critical"</span>
+<span class="k">RETURN</span> [n <span class="k">IN</span> nodes(path) | n.name] <span class="k">AS</span> chemin,
+       t.name <span class="k">AS</span> cible, length(path) <span class="k">AS</span> sauts;</pre>
+
+      <div class="result">
+        <div class="lbl">→ DC-01 (contrôleur de domaine)</div>
+        <div style="display:flex;align-items:center;gap:6px">
+          <span class="count bad" id="cnt-dc">–</span><span id="badge-dc"></span>
+        </div>
+        <div id="paths-dc"></div>
+      </div>
+      <div class="result">
+        <div class="lbl">→ NAS-BACKUP (sauvegardes)</div>
+        <div style="display:flex;align-items:center;gap:6px">
+          <span class="count bad" id="cnt-nas">–</span><span id="badge-nas"></span>
+        </div>
+        <div id="paths-nas"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Remédiation : segmentation réseau</h2>
+      <div class="btns">
+        <button id="btn-cut">🔒 Couper SRV-DB → DC-01</button>
+        <button id="btn-cut2">🔒 Couper SRV-DB → NAS-BACKUP</button>
+        <button id="btn-reset">⟲ Restaurer le réseau</button>
+      </div>
+      <div class="cypher-live" id="cy1">
+        <pre><span class="c">// D1 — segmentation (exécuté)</span>
+<span class="k">MATCH</span> (:Machine {name:<span class="s">"SRV-DB"</span>})-[c:CONNECTED_TO]-&gt;(:Machine {name:<span class="s">"DC-01"</span>})
+<span class="k">DELETE</span> c;</pre>
+      </div>
+      <div class="cypher-live" id="cy2">
+        <pre><span class="c">// D1bis — segmentation (exécuté)</span>
+<span class="k">MATCH</span> (:Machine {name:<span class="s">"SRV-DB"</span>})-[c:CONNECTED_TO]-&gt;(:Machine {name:<span class="s">"NAS-BACKUP"</span>})
+<span class="k">DELETE</span> c;</pre>
+      </div>
+      <div class="hintk">Le compteur de chemins est recalculé en direct sur le graphe (même logique que <code>validation.py</code>).</div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+(function(){
+  /* ===== données : identiques à 01/02_*.cypher ===== */
+  var NODES = {
+    "PC-ALICE":  {x:95,  y:120, type:"workstation · low",        cve:"",                        start:true},
+    "PC-BOB":    {x:95,  y:420, type:"workstation · medium",     cve:"CVE-2019-0708 BlueKeep"},
+    "SRV-WEB":   {x:390, y:270, type:"server · medium",          cve:"CVE-2021-44228 Log4Shell"},
+    "SRV-DB":    {x:640, y:270, type:"database · high",          cve:""},
+    "DC-01":     {x:880, y:110, type:"domain_controller · CRIT", cve:"CVE-2020-1472 Zerologon", crit:true},
+    "NAS-BACKUP":{x:880, y:430, type:"backup_server · CRIT",     cve:"CVE-2023-0001 SMB",       crit:true}
+  };
+  var EDGES = [
+    ["PC-ALICE","SRV-WEB"], ["PC-BOB","SRV-WEB"], ["SRV-WEB","SRV-DB"],
+    ["SRV-DB","DC-01"], ["SRV-DB","NAS-BACKUP"]
+  ];
+  var cut = {};                       // clés "A>B" coupées
+  var ekey = function(a,b){ return a+">"+b; };
+
+  /* ===== BFS tous chemins (comme validation.py) ===== */
+  function allPaths(start, target){
+    var adj = {};
+    EDGES.forEach(function(e){
+      if(cut[ekey(e[0],e[1])]) return;
+      (adj[e[0]] = adj[e[0]]||[]).push(e[1]);
+    });
+    var out = [], q = [[start]];
+    while(q.length){
+      var p = q.shift();
+      if(p.length-1 > 5) continue;
+      var n = p[p.length-1];
+      if(n === target && p.length > 1){ out.push(p); continue; }
+      (adj[n]||[]).forEach(function(nx){ if(p.indexOf(nx)<0) q.push(p.concat([nx])); });
+    }
+    return out;
+  }
+
+  /* ===== rendu SVG ===== */
+  var NS = "http://www.w3.org/2000/svg";
+  var W = 170, H = 74;
+  var gE = document.getElementById('edges'), gN = document.getElementById('nodes');
+
+  function el(tag, attrs, txt){
+    var e = document.createElementNS(NS, tag);
+    for(var k in attrs) e.setAttribute(k, attrs[k]);
+    if(txt) e.textContent = txt;
+    return e;
+  }
+  function anchor(a, b){ // point de sortie/entrée sur bord des boîtes
+    var A = NODES[a], B = NODES[b];
+    var dx = B.x-A.x, dy = B.y-A.y, L = Math.sqrt(dx*dx+dy*dy);
+    var ux = dx/L, uy = dy/L;
+    var rA = Math.min(W/2/Math.abs(ux||1e-9), H/2/Math.abs(uy||1e-9));
+    var rB = Math.min(W/2/Math.abs(ux||1e-9), H/2/Math.abs(uy||1e-9));
+    return {x1:A.x+ux*(rA+4), y1:A.y+uy*(rA+4), x2:B.x-ux*(rB+8), y2:B.y-uy*(rB+8)};
+  }
+
+  var edgeEls = {}, sciEls = {};
+  EDGES.forEach(function(e){
+    var p = anchor(e[0], e[1]);
+    var ln = el('line', {x1:p.x1,y1:p.y1,x2:p.x2,y2:p.y2,'class':'edge'});
+    gE.appendChild(ln);
+    edgeEls[ekey(e[0],e[1])] = ln;
+    var lbl = el('text', {x:(p.x1+p.x2)/2, y:(p.y1+p.y2)/2-8, 'class':'elabel','text-anchor':'middle'}, 'CONNECTED_TO');
+    gE.appendChild(lbl);
+    var sc = el('text', {x:(p.x1+p.x2)/2, y:(p.y1+p.y2)/2+22, 'class':'scissors','text-anchor':'middle'}, '✂️');
+    gE.appendChild(sc);
+    sciEls[ekey(e[0],e[1])] = sc;
+  });
+
+  var nodeEls = {};
+  Object.keys(NODES).forEach(function(name){
+    var n = NODES[name];
+    var g = el('g', {'class':'node'+(n.crit?' crit':'')+(n.start?' start':'')});
+    g.appendChild(el('rect', {x:n.x-W/2, y:n.y-H/2, width:W, height:H, rx:12}));
+    g.appendChild(el('text', {x:n.x, y:n.y-8, 'class':'nname','text-anchor':'middle'}, (n.start?'🎯 ':'')+(n.crit?'👑 ':'')+name));
+    g.appendChild(el('text', {x:n.x, y:n.y+10, 'class':'ntype','text-anchor':'middle'}, n.type));
+    if(n.cve) g.appendChild(el('text', {x:n.x, y:n.y+26, 'class':'ncve','text-anchor':'middle'}, '⚠ '+n.cve));
+    gN.appendChild(g);
+    nodeEls[name] = g;
+  });
+
+  /* ===== mise à jour "à l'instant t" ===== */
+  function fmt(p){ return p.join(' → '); }
+  function render(){
+    var pdc = allPaths("PC-ALICE","DC-01"), pnas = allPaths("PC-ALICE","NAS-BACKUP");
+
+    // arêtes : reset puis marquer attaque / coupées
+    var onAttack = {};
+    pdc.concat(pnas).forEach(function(p){
+      for(var i=0;i<p.length-1;i++) onAttack[ekey(p[i],p[i+1])] = true;
+    });
+    EDGES.forEach(function(e){
+      var k = ekey(e[0],e[1]);
+      edgeEls[k].setAttribute('class', 'edge'+(cut[k]?' dead':(onAttack[k]?' attack':'')));
+      sciEls[k].setAttribute('class', 'scissors'+(cut[k]?' on':''));
+    });
+
+    // nœuds sur chemin
+    var onPath = {};
+    pdc.concat(pnas).forEach(function(p){ p.forEach(function(n){ onPath[n]=true; }); });
+    Object.keys(NODES).forEach(function(name){
+      var n = NODES[name];
+      var cls = 'node'+(n.crit?' crit':'')+(n.start?' start':'');
+      if(onPath[name] && name!=="PC-ALICE") cls += ' onpath';
+      if(n.crit && !onPath[name]) cls += ' safe';
+      nodeEls[name].setAttribute('class', cls);
+    });
+
+    // panneau résultats
+    function panel(paths, cntId, badgeId, listId){
+      var c = document.getElementById(cntId), b = document.getElementById(badgeId), l = document.getElementById(listId);
+      c.textContent = paths.length;
+      c.className = 'count ' + (paths.length ? 'bad' : 'ok');
+      b.innerHTML = paths.length
+        ? '<span class="badge bad">EXPOSÉ</span>'
+        : '<span class="badge ok">PROTÉGÉ ✔ 0 chemin</span>';
+      l.innerHTML = paths.map(function(p){
+        return '<div class="pathline"><b>'+fmt(p)+'</b> · '+(p.length-1)+' sauts</div>';
+      }).join('');
+    }
+    panel(pdc, 'cnt-dc', 'badge-dc', 'paths-dc');
+    panel(pnas, 'cnt-nas', 'badge-nas', 'paths-nas');
+
+    document.getElementById('btn-cut').disabled  = !!cut[ekey("SRV-DB","DC-01")];
+    document.getElementById('btn-cut2').disabled = !!cut[ekey("SRV-DB","NAS-BACKUP")];
+    document.getElementById('cy1').className = 'cypher-live'+(cut[ekey("SRV-DB","DC-01")]?' on':'');
+    document.getElementById('cy2').className = 'cypher-live'+(cut[ekey("SRV-DB","NAS-BACKUP")]?' on':'');
+  }
+
+  document.getElementById('btn-cut').onclick  = function(){ cut[ekey("SRV-DB","DC-01")] = true; render(); };
+  document.getElementById('btn-cut2').onclick = function(){ cut[ekey("SRV-DB","NAS-BACKUP")] = true; render(); };
+  document.getElementById('btn-reset').onclick = function(){ cut = {}; render(); };
+  document.addEventListener('keydown', function(e){
+    if(e.key==='1') document.getElementById('btn-cut').click();
+    if(e.key==='2') document.getElementById('btn-cut2').click();
+    if(e.key==='0' || e.key==='r' || e.key==='R') document.getElementById('btn-reset').click();
+    if(e.key==='f' || e.key==='F'){
+      document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+    }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

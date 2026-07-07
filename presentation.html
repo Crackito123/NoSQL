@@ -1,0 +1,838 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CyberCorp — Cartographie & chemins d'attaque (Neo4j) — Groupe 7</title>
+<style>
+  :root{
+    --bg:#f4f7fc; --bg2:#eaf0fa; --panel:#ffffff; --ink:#0f1e33; --muted:#5b6b86;
+    --accent:#2563eb; --accent2:#7c3aed; --teal:#0891b2;
+    --danger:#e11d48; --ok:#059669; --warn:#d97706;
+    --line:#dfe7f3; --code:#0f1c30;
+    --shadow:0 10px 34px rgba(20,40,80,.10);
+    --shadow-sm:0 4px 16px rgba(20,40,80,.07);
+    --mono:'Cascadia Code',ui-monospace,'SF Mono',Consolas,'Liberation Mono',monospace;
+    --sans:'Segoe UI',system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;color:var(--ink);font-family:var(--sans);overflow:hidden;
+    background:
+      radial-gradient(1100px 600px at 8% -8%, rgba(37,99,235,.10), transparent 60%),
+      radial-gradient(1000px 620px at 108% 12%, rgba(124,58,237,.10), transparent 58%),
+      radial-gradient(900px 700px at 50% 120%, rgba(8,145,178,.08), transparent 60%),
+      var(--bg);
+  }
+  a{color:var(--accent)}
+
+  /* ================= DECK ================= */
+  #deck{position:fixed;inset:0}
+  .slide{position:absolute;inset:0;display:none;flex-direction:column;justify-content:center;
+    padding:5.2vh 7vw 12vh}
+  .slide.active{display:flex;animation:slideEnter .5s cubic-bezier(.2,.7,.2,1)}
+  @keyframes slideEnter{from{opacity:0;transform:translateY(8px) scale(.996)}to{opacity:1;transform:none}}
+
+  .slide h1{font-size:clamp(30px,4.7vw,64px);line-height:1.04;margin:.08em 0 .35em;letter-spacing:-.025em;
+    background:linear-gradient(100deg,#0f1e33 0%,#1d4ed8 52%,#7c3aed 100%);
+    -webkit-background-clip:text;background-clip:text;color:transparent}
+  .slide h2{font-size:clamp(22px,3vw,40px);margin:0 0 .5em;letter-spacing:-.01em}
+  .slide p,.slide li{font-size:clamp(15px,1.7vw,22px);line-height:1.5;color:#2a3a54}
+  .slide ul{margin:.2em 0;padding-left:1.2em}
+  .slide li{margin:.34em 0}
+  .lead{color:var(--muted)!important}
+  strong{color:#0b1729}
+  .accent{color:var(--accent)} .accent2{color:var(--accent2)} .danger{color:var(--danger)}
+  .ok{color:var(--ok)} .warn{color:var(--warn)}
+
+  .kicker{display:inline-block;font-family:var(--mono);font-size:13px;letter-spacing:.16em;
+    text-transform:uppercase;color:var(--accent);border:1px solid rgba(37,99,235,.28);
+    padding:6px 14px;border-radius:999px;background:rgba(37,99,235,.07);margin-bottom:.55em;
+    box-shadow:var(--shadow-sm)}
+
+  .grid{display:grid;gap:22px}
+  .cols-2{grid-template-columns:1fr 1fr}
+  .cols-3{grid-template-columns:repeat(3,1fr)}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px 22px;
+    box-shadow:var(--shadow-sm);transition:transform .25s ease,box-shadow .25s ease}
+  .slide.active .card:hover{transform:translateY(-4px);box-shadow:var(--shadow)}
+  .card h3{margin:.1em 0 .35em;font-size:clamp(15px,1.75vw,21px)}
+  .card p,.card li{font-size:clamp(13px,1.45vw,17px);color:#33445f}
+
+  .big{font-size:clamp(36px,5.4vw,72px);font-weight:800;line-height:1;letter-spacing:-.03em}
+  .stat{font-variant-numeric:tabular-nums}
+
+  code{font-family:var(--mono);background:#eef3fb;border:1px solid var(--line);border-radius:6px;
+    padding:1px 6px;font-size:.9em;color:#1e3a8a}
+  pre{font-family:var(--mono);background:var(--code);color:#e8eef7;border:1px solid #16233b;
+    border-radius:14px;padding:16px 18px;overflow:auto;font-size:clamp(12px,1.28vw,16px);line-height:1.55;
+    margin:.3em 0;box-shadow:var(--shadow)}
+  pre code{background:none;border:none;color:inherit;padding:0}
+  pre .k{color:#7dd3fc} pre .s{color:#86efac} pre .c{color:#7688a6;font-style:italic} pre .n{color:#fca5a5}
+
+  table{border-collapse:collapse;width:100%;font-size:clamp(12px,1.4vw,17px);
+    background:var(--panel);border-radius:14px;overflow:hidden;box-shadow:var(--shadow-sm)}
+  th,td{text-align:left;padding:9px 14px;border-bottom:1px solid var(--line)}
+  tr:last-child td{border-bottom:none}
+  th{color:#fff;background:linear-gradient(100deg,#2563eb,#4f46e5);font-weight:600;font-size:.82em;
+    text-transform:uppercase;letter-spacing:.05em}
+  td.r,th.r{text-align:right;font-variant-numeric:tabular-nums}
+  tbody tr{transition:background .2s} .slide.active tr:hover td{background:#f1f6ff}
+
+  .pill{display:inline-block;padding:2px 10px;border-radius:999px;font-size:.82em;font-weight:700;font-family:var(--mono)}
+  .p-crit{background:rgba(225,29,72,.12);color:#be123c;border:1px solid rgba(225,29,72,.35)}
+  .p-high{background:rgba(217,119,6,.13);color:#b45309;border:1px solid rgba(217,119,6,.32)}
+  .p-med{background:rgba(37,99,235,.12);color:#1d4ed8;border:1px solid rgba(37,99,235,.3)}
+  .p-low{background:rgba(91,107,134,.12);color:#475569;border:1px solid rgba(91,107,134,.3)}
+
+  /* attack chain */
+  .chain{display:flex;align-items:stretch;gap:0;flex-wrap:wrap;margin-top:.4em}
+  .node{position:relative;background:var(--panel);border:2px solid var(--line);border-radius:14px;
+    padding:12px 18px;min-width:120px;text-align:center;box-shadow:var(--shadow-sm)}
+  .node .m{font-family:var(--mono);font-weight:700;font-size:clamp(13px,1.55vw,18px)}
+  .node .t{font-size:11px;color:var(--muted);margin-top:2px}
+  .node.entry{border-color:var(--warn);background:linear-gradient(180deg,#fff8ec,#fff)}
+  .node.pivot{border-color:var(--accent);background:linear-gradient(180deg,#eef3ff,#fff)}
+  .node.crit{border-color:var(--danger);background:linear-gradient(180deg,#fff0f3,#fff)}
+  .arrow{display:flex;align-items:center;padding:0 12px;color:var(--accent);font-size:24px;font-weight:700}
+
+  .schema{font-family:var(--mono);font-size:clamp(12px,1.4vw,18px);line-height:1.75;color:#dbe6f7;
+    background:var(--code);border:1px solid #16233b;border-radius:14px;padding:18px 22px;white-space:pre;
+    box-shadow:var(--shadow);overflow:auto}
+
+  .glow{filter:drop-shadow(0 6px 26px rgba(37,99,235,.22))}
+  .sub{color:var(--muted);font-size:clamp(15px,1.85vw,22px);margin-top:.2em}
+  .center{align-items:center;text-align:center}
+  .center .grid{width:100%;max-width:1050px}
+
+  .title-wrap{max-width:1020px}
+  .authors{display:flex;gap:14px;flex-wrap:wrap;margin-top:1.4em;justify-content:inherit}
+  .authors .a{display:flex;align-items:center;gap:9px;background:var(--panel);border:1px solid var(--line);
+    border-radius:12px;padding:10px 16px;font-size:16px;box-shadow:var(--shadow-sm)}
+  .dot{width:10px;height:10px;border-radius:50%}
+
+  /* ===== reveal animations (staggered) ===== */
+  .slide.active > *{opacity:0;animation:fadeUp .55s ease forwards}
+  .slide.active > *:nth-child(1){animation-delay:.04s}
+  .slide.active > *:nth-child(2){animation-delay:.13s}
+  .slide.active > *:nth-child(3){animation-delay:.22s}
+  .slide.active > *:nth-child(4){animation-delay:.31s}
+  .slide.active > *:nth-child(5){animation-delay:.40s}
+  .slide.active .grid > *{opacity:0;animation:fadeUp .5s ease forwards}
+  .slide.active .grid > *:nth-child(1){animation-delay:.24s}
+  .slide.active .grid > *:nth-child(2){animation-delay:.34s}
+  .slide.active .grid > *:nth-child(3){animation-delay:.44s}
+  .slide.active .grid > *:nth-child(4){animation-delay:.54s}
+  .slide.active .grid > *:nth-child(5){animation-delay:.64s}
+  .slide.active .grid > *:nth-child(6){animation-delay:.74s}
+  .slide.active .chain > *{opacity:0;animation:popIn .5s cubic-bezier(.2,.8,.2,1.1) forwards}
+  .slide.active .chain > *:nth-child(1){animation-delay:.30s}
+  .slide.active .chain > *:nth-child(2){animation-delay:.42s}
+  .slide.active .chain > *:nth-child(3){animation-delay:.54s}
+  .slide.active .chain > *:nth-child(4){animation-delay:.66s}
+  .slide.active .chain > *:nth-child(5){animation-delay:.78s}
+  .slide.active .chain > *:nth-child(6){animation-delay:.90s}
+  .slide.active .chain > *:nth-child(7){animation-delay:1.02s}
+  @keyframes fadeUp{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
+  @keyframes popIn{from{opacity:0;transform:scale(.86)}to{opacity:1;transform:none}}
+  @media (prefers-reduced-motion:reduce){*{animation:none!important}}
+
+  /* ================= CHROME ================= */
+  #bar{position:fixed;top:0;left:0;height:4px;background:linear-gradient(90deg,var(--accent),var(--accent2));
+    width:0;z-index:40;transition:width .35s ease;box-shadow:0 0 12px rgba(37,99,235,.5)}
+  #foot{position:fixed;left:0;right:0;bottom:0;height:7.5vh;min-height:46px;display:flex;align-items:center;
+    justify-content:space-between;padding:0 7vw;font-size:13px;color:var(--muted);
+    border-top:1px solid var(--line);background:rgba(255,255,255,.82);backdrop-filter:blur(8px);z-index:35}
+  .slide .notes{display:none}
+  body.hud-off #foot{display:none}
+  body.hud-off .slide{padding-bottom:6vh}
+  #foot .who{display:flex;align-items:center;gap:10px}
+  .badge{font-family:var(--mono);font-size:12px;padding:5px 12px;border-radius:999px;border:1px solid var(--line)}
+  .badge.speak{color:#fff;font-weight:700;border:none;box-shadow:var(--shadow-sm)}
+  .badge.rayan{background:linear-gradient(100deg,#2563eb,#1d4ed8)}
+  .badge.marin{background:linear-gradient(100deg,#7c3aed,#6d28d9)}
+  .badge.romain{background:linear-gradient(100deg,#059669,#047857)}
+  .badge.tous{background:linear-gradient(100deg,#2563eb,#7c3aed)}
+  #count{font-family:var(--mono);letter-spacing:.05em}
+  .hint{opacity:.9}
+  .hint kbd{font-family:var(--mono);background:#fff;border:1px solid var(--line);border-bottom-width:2px;
+    border-radius:5px;padding:1px 6px;font-size:11px;color:#334155;box-shadow:0 1px 0 rgba(0,0,0,.03)}
+
+  /* ===== inline notes fallback (si popup bloquee) ===== */
+  #notes{position:fixed;left:0;right:0;bottom:7.5vh;max-height:44vh;overflow:auto;z-index:38;
+    background:rgba(255,255,255,.98);border-top:3px solid var(--accent);padding:20px 7vw 26px;display:none;
+    box-shadow:0 -18px 44px rgba(20,40,80,.16)}
+  #notes.on{display:block}
+  #notes .nh{display:flex;align-items:center;gap:12px;margin-bottom:10px;
+    font-family:var(--mono);font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
+  #notes .nbody{font-size:clamp(14px,1.6vw,19px);line-height:1.6;color:#1b2b45;max-width:1100px}
+  #notes .nbody b{color:#0b1729} #notes .nbody .cue{color:var(--accent2);font-style:italic}
+  #notes .nbody ul{margin:.3em 0;padding-left:1.2em}
+
+  /* ================= PRESENTER WINDOW ================= */
+  #presenter{display:none}
+  body.is-presenter{overflow:auto;background:#0e1626}
+  body.is-presenter #deck,body.is-presenter #foot,body.is-presenter #bar,body.is-presenter #notes{display:none!important}
+  body.is-presenter #presenter{display:block;min-height:100vh;color:#e8eef7;font-family:var(--sans)}
+  .pv-top{display:flex;align-items:center;justify-content:space-between;padding:16px 26px;
+    border-bottom:1px solid #23324c;background:#0b1220;position:sticky;top:0;z-index:5}
+  .pv-top .ttl{font-weight:700;letter-spacing:.04em}
+  .pv-top .ttl span{color:#67e8f9}
+  .pv-clocks{display:flex;gap:22px;align-items:center;font-family:var(--mono)}
+  .pv-clocks .lbl{font-size:11px;color:#8aa0c0;text-transform:uppercase;letter-spacing:.12em}
+  .pv-clocks .val{font-size:26px;font-weight:700;line-height:1}
+  .pv-btn{font-family:var(--mono);font-size:13px;background:#16233b;color:#cbd7ea;border:1px solid #2a3b58;
+    border-radius:8px;padding:7px 12px;cursor:pointer;transition:.15s}
+  .pv-btn:hover{background:#1f3050;color:#fff}
+  .pv-wrap{padding:22px 26px;max-width:1400px;margin:0 auto}
+  .pv-cur{display:flex;align-items:center;gap:14px;margin-bottom:14px;flex-wrap:wrap}
+  .pv-num{font-family:var(--mono);font-size:15px;color:#8aa0c0}
+  .pv-cur h2{margin:0;font-size:clamp(22px,2.6vw,34px)}
+  .pv-badge{font-family:var(--mono);font-size:13px;font-weight:700;color:#0b1220;padding:5px 13px;border-radius:999px}
+  .pv-b-rayan{background:#38bdf8}.pv-b-marin{background:#a78bfa}.pv-b-romain{background:#34d399}.pv-b-tous{background:linear-gradient(90deg,#38bdf8,#a78bfa)}
+  .pv-notes{background:#0b1626;border:1px solid #23324c;border-left:4px solid #38bdf8;border-radius:14px;
+    padding:22px 26px;font-size:clamp(17px,1.9vw,23px);line-height:1.62;color:#eef4fc}
+  .pv-notes b{color:#fff}.pv-notes .cue{color:#c4b5fd;font-style:italic}
+  .pv-notes ul{margin:.4em 0;padding-left:1.3em}
+  .pv-next{margin-top:20px;background:#0b1220;border:1px dashed #2a3b58;border-radius:14px;padding:16px 22px}
+  .pv-next .h{font-size:12px;text-transform:uppercase;letter-spacing:.14em;color:#8aa0c0;font-family:var(--mono);margin-bottom:8px}
+  .pv-next .nx-t{font-size:clamp(16px,1.7vw,20px);font-weight:600;margin-bottom:6px}
+  .pv-next .nx-n{font-size:clamp(13px,1.4vw,16px);color:#aebdd4;line-height:1.5;max-height:5.6em;overflow:hidden}
+  .pv-nav{display:flex;gap:12px;margin-top:20px}
+  .pv-nav button{flex:1;font-size:16px;padding:14px;border-radius:12px;border:none;cursor:pointer;font-weight:700;
+    font-family:var(--sans);transition:.15s}
+  .pv-prev{background:#1f3050;color:#dbe6f7}.pv-prev:hover{background:#294169}
+  .pv-nextb{background:linear-gradient(100deg,#2563eb,#7c3aed);color:#fff}.pv-nextb:hover{filter:brightness(1.1)}
+  .pv-hint{margin-top:16px;font-size:12px;color:#7c8ba6;font-family:var(--mono)}
+  .pv-hint kbd{background:#16233b;border:1px solid #2a3b58;border-radius:5px;padding:1px 6px}
+</style>
+</head>
+<body>
+<div id="bar"></div>
+<div id="deck">
+
+<!-- 1. TITRE (Rayan) -->
+<section class="slide center" data-speaker="rayan" data-title="Titre">
+  <div class="title-wrap">
+    <span class="kicker">B3 Cyber / Infra — Ynov Aix-en-Provence</span>
+    <h1 class="glow">Cartographie d'un SI &amp;<br>analyse des chemins d'attaque<br>avec Neo4j</h1>
+    <p class="sub">Entreprise fictive <strong>CyberCorp</strong> — « Depuis une machine compromise, quels chemins vers les ressources critiques ? »</p>
+    <div class="authors" style="justify-content:center">
+      <div class="a"><span class="dot" style="background:#2563eb"></span> Rayan</div>
+      <div class="a"><span class="dot" style="background:#7c3aed"></span> Marin</div>
+      <div class="a"><span class="dot" style="background:#059669"></span> Romain</div>
+      <div class="a" style="border-style:dashed">Groupe 7</div>
+    </div>
+  </div>
+  <aside class="notes"><b>Rayan —</b> Bonjour à tous. Nous sommes le <b>groupe 7</b> : Marin, Romain et moi Rayan. Notre projet porte sur la <b>cartographie d'un système d'information dans Neo4j</b> et l'analyse des chemins d'attaque. <span class="cue">(annoncer le fil)</span> On va vous montrer comment, à partir d'un simple poste compromis par phishing, un attaquant peut atteindre les ressources les plus critiques de l'entreprise — et surtout comment le graphe nous aide à le voir et à le bloquer. Je démarre avec le contexte, puis Marin et Romain prendront le relais sur le modèle et les requêtes.</aside>
+</section>
+
+<!-- 2. PLAN (Rayan) -->
+<section class="slide" data-speaker="rayan" data-title="Plan">
+  <span class="kicker">Déroulé</span>
+  <h1>Ce qu'on va vous montrer</h1>
+  <div class="grid cols-3">
+    <div class="card"><h3><span class="accent">1.</span> Contexte &amp; problématique</h3><p>CyberCorp, l'incident phishing, l'objectif défensif.</p></div>
+    <div class="card"><h3><span class="accent">2.</span> Modèle de graphe</h3><p>Pourquoi Neo4j, nœuds &amp; relations, le schéma.</p></div>
+    <div class="card"><h3><span class="accent">3.</span> Construction Cypher</h3><p>Création des nœuds, des relations, exploration.</p></div>
+    <div class="card"><h3><span class="accent">4.</span> Chemins d'attaque</h3><p>De PC-ALICE aux ressources critiques.</p></div>
+    <div class="card"><h3><span class="accent">5.</span> Analyse cyber</h3><p>Machines vulnérables, comptes à risque, surface.</p></div>
+    <div class="card"><h3><span class="accent">6.</span> Recommandations</h3><p>Segmentation, moindre privilège, avant/après.</p></div>
+  </div>
+  <aside class="notes"><b>Rayan —</b> Voici notre déroulé en six temps. <span class="cue">(rester 10 sec, ne pas lire mot à mot)</span> Je m'occupe du contexte et de la problématique. <b>Marin</b> présentera le modèle de données et le graphe. <b>Romain</b> montrera le code Cypher et les requêtes. Ensuite on enchaîne tous les trois sur l'analyse des chemins d'attaque, les vulnérabilités et les recommandations. On finit par une démo avant/après sécurisation.</aside>
+</section>
+
+<!-- 3. CONTEXTE (Rayan) -->
+<section class="slide" data-speaker="rayan" data-title="Contexte">
+  <span class="kicker">Étape 0 — Le décor</span>
+  <h1>CyberCorp &amp; l'incident</h1>
+  <div class="grid cols-2" style="align-items:start">
+    <div>
+      <p>Une PME fictive avec une infra interne classique :</p>
+      <ul>
+        <li><strong>5 utilisateurs</strong> (RH, dev, admin, RSSI, stagiaire)</li>
+        <li><strong>6 machines</strong> — du poste au contrôleur de domaine</li>
+        <li>groupes, services exposés, vulnérabilités, ressources sensibles</li>
+      </ul>
+      <p style="margin-top:.8em"><span class="danger">⚠ Alerte :</span> le poste <code>PC-ALICE</code> (RH) est <strong>compromis par phishing</strong>.</p>
+    </div>
+    <div class="card" style="border-color:rgba(225,29,72,.4)">
+      <h3 class="danger">Problématique</h3>
+      <p style="font-size:clamp(16px,1.9vw,24px);line-height:1.4">« À partir d'une machine compromise, quels sont les <strong>chemins possibles</strong> vers les <strong>ressources critiques</strong> de l'entreprise ? »</p>
+      <p class="lead" style="margin-top:.6em">Angle <strong>défensif</strong> : comprendre la latéralisation pour mieux la bloquer.</p>
+    </div>
+  </div>
+  <aside class="notes"><b>Rayan —</b> CyberCorp, c'est une PME fictive avec une infra tout à fait banale : des postes, des serveurs, un contrôleur de domaine, des comptes et des groupes. <span class="cue">(poser le scénario)</span> Le <b>point de départ</b> de tout le projet : une alerte de sécurité — le poste de <b>PC-ALICE</b>, une employée RH, a été compromis suite à un <b>phishing</b>. La question à laquelle on répond, à droite : depuis ce poste à faible criticité, <b>jusqu'où</b> un attaquant peut-il aller ? On se place côté <b>défense</b> : si on comprend les chemins, on sait où mettre les barrières. Je passe la main à Marin pour expliquer pourquoi on modélise ça en graphe.</aside>
+</section>
+
+<!-- 4. POURQUOI GRAPHE (Marin) -->
+<section class="slide" data-speaker="marin" data-title="Pourquoi Neo4j">
+  <span class="kicker">Étape 1 — Le bon outil</span>
+  <h1>Pourquoi une base graphe ?</h1>
+  <div class="grid cols-2">
+    <div class="card">
+      <h3>En sécurité, ce qui compte c'est la <span class="accent">relation</span></h3>
+      <p>« qui accède à quoi », « quelle machine parle à quelle machine ». Un chemin d'attaque <em>est</em> un parcours de relations.</p>
+    </div>
+    <div class="card">
+      <h3>Le SQL rame sur les chemins</h3>
+      <p>Trouver un chemin de longueur variable = jointures récursives lourdes. En Cypher : <code>-[:CONNECTED_TO*1..5]-&gt;</code>, une ligne.</p>
+    </div>
+    <div class="card">
+      <h3>Neo4j = nœuds + relations</h3>
+      <p>Modèle « property graph » : chaque nœud et chaque relation portent des propriétés. C'est l'approche des outils réels (BloodHound).</p>
+    </div>
+    <div class="card">
+      <h3>Visualisation native</h3>
+      <p>Le graphe se dessine tout seul → on <em>voit</em> les pivots et les points de passage obligés.</p>
+    </div>
+  </div>
+  <aside class="notes"><b>Marin —</b> Merci Rayan. Pourquoi Neo4j et pas une base classique ? <span class="cue">(insister sur l'argument clé)</span> Parce qu'en sécurité, l'information utile ce n'est pas la liste des machines, c'est <b>comment elles sont reliées</b>. Un chemin d'attaque, c'est littéralement une <b>suite de relations</b>. En SQL, chercher un chemin de longueur inconnue demande des jointures récursives compliquées ; en Cypher ça tient en une ligne avec l'étoile <code>*1..5</code>. Et petit clin d'œil : c'est exactement le principe de <b>BloodHound</b>, l'outil que les pentesteurs utilisent sur les vrais annuaires Active Directory. On n'a rien inventé, on applique une vraie méthode.</aside>
+</section>
+
+<!-- 5. MODELE (Marin) -->
+<section class="slide" data-speaker="marin" data-title="Modèle de données">
+  <span class="kicker">Le modèle</span>
+  <h1>6 types de nœuds, 8 de relations</h1>
+  <div class="grid cols-2" style="align-items:start">
+    <div>
+      <table>
+        <tr><th>Nœud</th><th class="r">Nb</th><th>Clé</th></tr>
+        <tr><td><code>:User</code></td><td class="r">5</td><td>name, role</td></tr>
+        <tr><td><code>:Machine</code></td><td class="r">6</td><td>criticality…</td></tr>
+        <tr><td><code>:Service</code></td><td class="r">6</td><td>name, port</td></tr>
+        <tr><td><code>:Vulnerability</code></td><td class="r">5</td><td>cve, score</td></tr>
+        <tr><td><code>:Group</code></td><td class="r">4</td><td>name</td></tr>
+        <tr><td><code>:Resource</code></td><td class="r">5</td><td>sensitivity</td></tr>
+      </table>
+    </div>
+    <div>
+      <div class="schema">(:User)    -[:USES]-&gt;            (:Machine)
+(:User)    -[:MEMBER_OF]-&gt;       (:Group)
+(:User)    -[:ADMIN_OF]-&gt;        (:Machine)
+(:Group)   -[:HAS_ACCESS_TO]-&gt;   (:Machine)
+(:Machine) -[:CONNECTED_TO]-&gt;    (:Machine)
+(:Machine) -[:EXPOSES]-&gt;         (:Service)
+(:Machine) -[:HAS_VULNERABILITY]-&gt;(:Vulnerability)
+(:Machine) -[:HOSTS]-&gt;           (:Resource)</div>
+      <p class="lead" style="margin-top:.5em"><strong class="ok">36 relations</strong> au total — minimum requis : 20. ✔</p>
+    </div>
+  </div>
+  <aside class="notes"><b>Marin —</b> Voici notre modèle. À gauche, les <b>six types de nœuds</b> demandés : utilisateurs, machines, services, vulnérabilités, groupes et ressources — avec leurs propriétés importantes, surtout la <b>criticité</b> des machines et le <b>score</b> des vulnérabilités, qui serviront pour l'analyse. À droite, les <b>huit types de relations</b>. <span class="cue">(pointer CONNECTED_TO)</span> La plus importante est <code>CONNECTED_TO</code> entre machines : c'est elle qui définit la topologie réseau et donc les chemins d'attaque. On a aussi ajouté <code>ADMIN_OF</code> pour modéliser les droits d'administration. Au total <b>36 relations</b>, largement au-dessus des 20 demandées.</aside>
+</section>
+
+<!-- 6. SCHEMA GRAPHE (Marin) -->
+<section class="slide" data-speaker="marin" data-title="Le graphe">
+  <span class="kicker">Vue d'ensemble</span>
+  <h1>Le graphe CyberCorp</h1>
+  <img src="livrables/graphe_neo4j.png" alt="Graphe CyberCorp" style="width:100%;max-height:64vh;object-fit:contain;border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);background:#fff">
+  <p class="lead" style="margin-top:.5em">31 nœuds, 36 relations. Chemin d'attaque <span class="danger">CONNECTED_TO en rouge</span> : <span class="warn">PC-ALICE</span> → <span class="accent">SRV-WEB / SRV-DB</span> → <span class="danger">DC-01 / NAS-BACKUP</span>.</p>
+  <aside class="notes"><b>Marin —</b> Voici la carte, simplifiée pour la lisibilité. <span class="cue">(suivre le fil de gauche à droite avec la main)</span> En haut à gauche, en <b>jaune</b>, notre point d'entrée : PC-ALICE. On suit les flèches <code>CONNECTED_TO</code> : PC-ALICE parle à SRV-WEB, qui parle à SRV-DB, qui lui-même est connecté au <b>contrôleur de domaine DC-01</b> et au <b>NAS de sauvegarde</b>, tous les deux en <b>rouge</b> = critiques. Notez au passage : SRV-WEB porte <b>Log4Shell</b>, DC-01 porte <b>Zerologon</b>, et SRV-DB héberge les données clients et les secrets. Tout est déjà là visuellement : le chemin saute aux yeux. Romain va maintenant montrer comment on a construit ça en Cypher.</aside>
+</section>
+
+<!-- 7. CREATION NŒUDS (Romain) -->
+<section class="slide" data-speaker="romain" data-title="Cypher — nœuds">
+  <span class="kicker">Étape 1 — Cypher</span>
+  <h1>Créer les nœuds</h1>
+<pre><span class="c">// Utilisateurs</span>
+<span class="k">CREATE</span> (:User {name:<span class="s">"alice"</span>, role:<span class="s">"RH"</span>});
+<span class="k">CREATE</span> (:User {name:<span class="s">"charlie"</span>, role:<span class="s">"Admin Systeme"</span>});
+
+<span class="c">// Machines — avec criticite (cle pour l'analyse)</span>
+<span class="k">CREATE</span> (:Machine {name:<span class="s">"PC-ALICE"</span>, type:<span class="s">"workstation"</span>, criticality:<span class="s">"low"</span>});
+<span class="k">CREATE</span> (:Machine {name:<span class="s">"DC-01"</span>, type:<span class="s">"domain_controller"</span>, criticality:<span class="s">"critical"</span>});
+
+<span class="c">// Vulnerabilites — avec score CVSS</span>
+<span class="k">CREATE</span> (:Vulnerability {cve:<span class="s">"CVE-2020-1472"</span>, name:<span class="s">"Zerologon"</span>, score:<span class="n">10.0</span>});</pre>
+  <p class="lead">+ contraintes d'unicité sur <code>name</code>/<code>cve</code> pour éviter les doublons.</p>
+  <aside class="notes"><b>Romain —</b> Merci Marin. La construction se fait en deux fichiers. D'abord les <b>nœuds</b>, avec de simples <code>CREATE</code>. <span class="cue">(montrer les propriétés)</span> Le point important : on ne crée pas juste un nom, on met les <b>propriétés qui servent à l'analyse</b> — la <b>criticité</b> pour les machines, le <b>score CVSS</b> pour les vulnérabilités. Sans ça, on ne pourrait pas trier ni filtrer plus tard. On a aussi ajouté des <b>contraintes d'unicité</b> pour ne pas créer deux fois la même machine. Tout ça est dans le fichier <code>01_creation_noeuds.cypher</code>.</aside>
+</section>
+
+<!-- 8. CREATION RELATIONS (Romain) -->
+<section class="slide" data-speaker="romain" data-title="Cypher — relations">
+  <span class="kicker">Étape 2 — Cypher</span>
+  <h1>Créer les relations</h1>
+<pre><span class="c">// On retrouve les 2 noeuds, puis on les relie</span>
+<span class="k">MATCH</span> (a:Machine {name:<span class="s">"PC-ALICE"</span>}), (b:Machine {name:<span class="s">"SRV-WEB"</span>})
+<span class="k">CREATE</span> (a)-[:CONNECTED_TO]-&gt;(b);
+
+<span class="k">MATCH</span> (m:Machine {name:<span class="s">"SRV-WEB"</span>}), (v:Vulnerability {cve:<span class="s">"CVE-2021-44228"</span>})
+<span class="k">CREATE</span> (m)-[:HAS_VULNERABILITY]-&gt;(v);   <span class="c">// Log4Shell</span>
+
+<span class="k">MATCH</span> (u:User {name:<span class="s">"charlie"</span>}), (m:Machine {name:<span class="s">"DC-01"</span>})
+<span class="k">CREATE</span> (u)-[:ADMIN_OF]-&gt;(m);            <span class="c">// droits admin</span></pre>
+  <p class="lead">Motif systématique : <code>MATCH</code> les deux nœuds → <code>CREATE</code> la relation orientée. <strong class="ok">36 relations</strong> ainsi posées.</p>
+  <aside class="notes"><b>Romain —</b> Ensuite les <b>relations</b>, dans <code>02_creation_relations.cypher</code>. Le motif est toujours le même : <span class="cue">(décrire le pattern)</span> on fait un <code>MATCH</code> pour retrouver les deux nœuds existants par leur nom, puis un <code>CREATE</code> pour poser la flèche entre eux. Ici trois exemples parlants : la <b>connexion réseau</b> PC-ALICE→SRV-WEB, l'association d'une <b>vulnérabilité</b> Log4Shell à SRV-WEB, et le <b>droit admin</b> de charlie sur le contrôleur de domaine. En répétant ce motif on obtient nos <b>36 relations</b>. Attention à l'<b>orientation</b> des flèches : CONNECTED_TO est orienté, ça change les chemins possibles.</aside>
+</section>
+
+<!-- 9. EXPLORATION (Romain) -->
+<section class="slide" data-speaker="romain" data-title="Exploration">
+  <span class="kicker">Étape 3 — Explorer</span>
+  <h1>Premières requêtes</h1>
+  <div class="grid cols-2" style="align-items:start">
+    <div>
+<pre><span class="c">// Inventaire du graphe</span>
+<span class="k">MATCH</span> (n)
+<span class="k">RETURN</span> labels(n)[0] <span class="k">AS</span> type,
+       count(*) <span class="k">AS</span> total;</pre>
+<pre><span class="c">// Machines critiques</span>
+<span class="k">MATCH</span> (m:Machine)
+<span class="k">WHERE</span> m.criticality = <span class="s">"critical"</span>
+<span class="k">RETURN</span> m.name;</pre>
+    </div>
+    <div class="card">
+      <h3>Résultats <span class="ok">(vérifiés)</span></h3>
+      <table>
+        <tr><th>Type</th><th class="r">Total</th></tr>
+        <tr><td>Machine</td><td class="r">6</td></tr>
+        <tr><td>User</td><td class="r">5</td></tr>
+        <tr><td>Service</td><td class="r">6</td></tr>
+        <tr><td>Vulnerability</td><td class="r">5</td></tr>
+        <tr><td>Group / Resource</td><td class="r">4 / 5</td></tr>
+      </table>
+      <p style="margin-top:.5em">Machines critiques → <span class="pill p-crit">DC-01</span> <span class="pill p-crit">NAS-BACKUP</span></p>
+    </div>
+  </div>
+  <aside class="notes"><b>Romain —</b> Avant d'attaquer les chemins, on vérifie que le graphe est correct avec des requêtes d'exploration simples. <span class="cue">(montrer que ça marche)</span> La première compte les nœuds par type — et on retombe bien sur nos comptes : 6 machines, 5 users, etc. La deuxième filtre les machines <b>critiques</b> : elle renvoie <b>DC-01</b> et <b>NAS-BACKUP</b>. Ce sont nos deux cibles finales. Tous ces résultats, je précise, on les a <b>validés automatiquement</b> avec un script Python qu'on montrera à la fin — donc ce ne sont pas des chiffres inventés. Je repasse à Rayan pour l'hypothèse d'attaque.</aside>
+</section>
+
+<!-- 10. HYPOTHESE (Rayan) -->
+<section class="slide" data-speaker="rayan" data-title="Hypothèse">
+  <span class="kicker">Étape 4 — L'attaque</span>
+  <h1>Hypothèse : PC-ALICE compromis</h1>
+  <div class="grid cols-2" style="align-items:center">
+    <div>
+      <p>On lance la requête de recherche de chemin :</p>
+<pre><span class="k">MATCH</span> path = (:Machine {name:<span class="s">"PC-ALICE"</span>})
+      -[:CONNECTED_TO*1..5]-&gt;
+      (:Machine {name:<span class="s">"DC-01"</span>})
+<span class="k">RETURN</span> path;</pre>
+      <p class="lead"><code>*1..5</code> = « suis les connexions, de 1 à 5 sauts ». Le cœur de l'analyse graphe.</p>
+    </div>
+    <div class="card center" style="border-color:var(--danger)">
+      <p class="lead">Résultat</p>
+      <div class="big danger stat">3 <span style="font-size:.4em;color:var(--muted)">sauts</span></div>
+      <p style="margin-top:.5em">jusqu'au <strong>contrôleur de domaine</strong></p>
+    </div>
+  </div>
+  <aside class="notes"><b>Rayan —</b> On entre dans le vif. L'hypothèse : PC-ALICE est aux mains de l'attaquant. On pose la question au graphe avec cette requête : <span class="cue">(lire la syntaxe étoile)</span> « trouve-moi un chemin de PC-ALICE vers DC-01 en suivant les connexions réseau, entre 1 et 5 sauts ». C'est la syntaxe <code>*1..5</code>, la vraie puissance de Cypher — je n'ai pas à connaître à l'avance la longueur du chemin. <span class="cue">(marquer une pause avant le chiffre)</span> Et le résultat tombe : il suffit de <b>3 sauts</b> pour aller d'un poste RH sans importance jusqu'au <b>contrôleur de domaine</b>, le cœur du réseau. Marin va détailler ce chemin.</aside>
+</section>
+
+<!-- 11. CHEMINS (Marin) -->
+<section class="slide" data-speaker="marin" data-title="Chemins">
+  <span class="kicker">Résultat clé</span>
+  <h1>Les chemins d'attaque</h1>
+  <div class="chain">
+    <div class="node entry"><div class="m warn">PC-ALICE</div><div class="t">entrée · low</div></div>
+    <div class="arrow">►</div>
+    <div class="node pivot"><div class="m accent">SRV-WEB</div><div class="t">pivot · Log4Shell</div></div>
+    <div class="arrow">►</div>
+    <div class="node pivot"><div class="m accent">SRV-DB</div><div class="t">pivot · données</div></div>
+    <div class="arrow">►</div>
+    <div class="node crit"><div class="m danger">DC-01</div><div class="t">critique · Zerologon</div></div>
+  </div>
+  <div style="margin-top:1.2em">
+    <table>
+      <tr><th>Chemin</th><th>Cible</th><th class="r">Sauts</th></tr>
+      <tr><td>PC-ALICE → SRV-WEB → SRV-DB → <strong class="danger">DC-01</strong></td><td>Contrôleur de domaine</td><td class="r">3</td></tr>
+      <tr><td>PC-ALICE → SRV-WEB → SRV-DB → <strong class="danger">NAS-BACKUP</strong></td><td>Serveur de sauvegarde</td><td class="r">3</td></tr>
+    </table>
+  </div>
+  <p class="lead" style="margin-top:.6em">Point de passage obligé : <span class="accent">SRV-DB</span> — les deux chemins critiques transitent par lui.</p>
+  <aside class="notes"><b>Marin —</b> Voici les deux chemins que le graphe a trouvés, tous les deux en 3 sauts. <span class="cue">(suivre la frise)</span> Le même début : PC-ALICE, puis SRV-WEB — le serveur web exposé et vulnérable — puis SRV-DB, la base de données. Et de là, ça diverge vers les <b>deux cibles critiques</b> : le contrôleur de domaine DC-01 d'un côté, le NAS de sauvegarde de l'autre. <span class="cue">(insister — c'est l'insight le plus important)</span> L'observation défensive la plus importante : <b>les deux chemins passent par SRV-DB</b>. C'est un <b>point de passage obligé</b>. Si on doit défendre une seule machine, c'est celle-là — on y reviendra dans les recommandations. Romain, les vulnérabilités.</aside>
+</section>
+
+<!-- 12. VULNERABLES (Romain) -->
+<section class="slide" data-speaker="romain" data-title="Vulnérabilités">
+  <span class="kicker">Étape 5 — Analyse</span>
+  <h1>Machines vulnérables sur le chemin</h1>
+  <div class="grid cols-2" style="align-items:start">
+    <div>
+      <table>
+        <tr><th>Machine</th><th>CVE</th><th class="r">Score</th></tr>
+        <tr><td>SRV-WEB</td><td>Log4Shell</td><td class="r"><span class="pill p-crit">10</span></td></tr>
+        <tr><td>DC-01</td><td>Zerologon</td><td class="r"><span class="pill p-crit">10</span></td></tr>
+        <tr><td>SRV-WEB</td><td>Spring4Shell</td><td class="r"><span class="pill p-high">9.8</span></td></tr>
+        <tr><td>NAS-BACKUP</td><td>SMB Misconfig</td><td class="r"><span class="pill p-high">7.5</span></td></tr>
+      </table>
+      <p class="lead" style="margin-top:.5em">Filtré aux machines <em>atteignables</em> depuis PC-ALICE.</p>
+    </div>
+    <div class="card">
+      <h3>Scoring de risque <span class="accent2">(bonus)</span></h3>
+      <table>
+        <tr><th>Machine</th><th class="r">Risque</th></tr>
+        <tr><td class="danger">DC-01</td><td class="r stat">15.0</td></tr>
+        <tr><td>SRV-WEB</td><td class="r stat">13.0</td></tr>
+        <tr><td>NAS-BACKUP</td><td class="r stat">12.5</td></tr>
+        <tr><td class="warn">SRV-DB</td><td class="r stat">4.0</td></tr>
+      </table>
+      <p class="lead" style="margin-top:.4em"><span class="warn">⚠</span> SRV-DB scoré bas… mais c'est le pivot !</p>
+    </div>
+  </div>
+  <aside class="notes"><b>Romain —</b> On croise maintenant le chemin avec les vulnérabilités. À gauche, les CVE des machines <b>atteignables</b> depuis PC-ALICE, triées par score : deux <b>10 sur 10</b>, Log4Shell sur le serveur web et <b>Zerologon</b> sur le contrôleur de domaine. Ces deux-là suffisent à faire tomber le chemin entier. <span class="cue">(amener la nuance — ça montre qu'on réfléchit)</span> À droite, notre <b>scoring de risque maison</b>, un bonus : il combine le score CVE, la criticité et l'accessibilité. Le point intéressant, c'est que <b>SRV-DB ressort très bas (4)</b> parce qu'il n'a aucune CVE — <b>alors qu'on vient de dire que c'est le pivot central</b>. La leçon : le risque d'une machine ne se résume pas à ses failles, sa <b>position dans le graphe</b> compte autant. Le graphe révèle ce risque « invisible ».</aside>
+</section>
+
+<!-- 13. SURFACE (Romain) -->
+<section class="slide" data-speaker="romain" data-title="Surface">
+  <span class="kicker">Surface d'attaque</span>
+  <h1>Services exposés</h1>
+  <table>
+    <tr><th>Machine</th><th>Service</th><th class="r">Port</th><th>Risque</th></tr>
+    <tr><td>SRV-WEB</td><td>HTTP / HTTPS</td><td class="r">80 / 443</td><td>Exposé Internet + Log4Shell → point d'entrée</td></tr>
+    <tr><td>SRV-DB</td><td>MongoDB</td><td class="r">27017</td><td>Base exposée → fuite directe de données</td></tr>
+    <tr><td>DC-01</td><td>SMB</td><td class="r">445</td><td>SMB sur DC + Zerologon = explosif</td></tr>
+    <tr><td>PC-BOB</td><td>RDP</td><td class="r">3389</td><td>RDP + BlueKeep → 2ᵉ poste compromis</td></tr>
+  </table>
+  <p class="lead" style="margin-top:.7em">Chaque service ouvert = une porte. Le graphe relie <em>service exposé</em> ↔ <em>vulnérabilité</em> ↔ <em>ressource</em>.</p>
+  <aside class="notes"><b>Romain —</b> La surface d'attaque, ce sont les services exposés — chaque port ouvert est une porte potentielle. <span class="cue">(ne pas tout lire, prendre 2 exemples)</span> Deux combinaisons vraiment dangereuses : <b>MongoDB sur SRV-DB</b>, une base de données directement joignable, c'est la fuite de données assurée ; et surtout <b>SMB sur le contrôleur de domaine</b>, qui combiné à Zerologon permet la prise de contrôle. L'intérêt du graphe : il relie dans un même modèle le <b>service exposé</b>, la <b>vulnérabilité</b> et la <b>ressource</b> derrière — on voit la chaîne complète, pas juste une liste de ports. Marin, les comptes à risque.</aside>
+</section>
+
+<!-- 14. COMPTES (Marin) -->
+<section class="slide" data-speaker="marin" data-title="Comptes à risque">
+  <span class="kicker">Analyse des droits</span>
+  <h1>Utilisateurs &amp; groupes à risque</h1>
+  <div class="grid cols-3">
+    <div class="card" style="border-color:rgba(225,29,72,.4)">
+      <h3 class="danger">charlie — SPOF</h3>
+      <p><code>ADMIN_OF</code> sur <strong>les 4 serveurs</strong> (SRV-WEB, SRV-DB, DC-01, NAS-BACKUP). Un seul compte volé = SI entier compromis.</p>
+    </div>
+    <div class="card" style="border-color:rgba(217,119,6,.4)">
+      <h3 class="warn">Groupe DEV → SRV-DB</h3>
+      <p>Un développeur a un accès direct à la <strong>base de prod</strong>. Droit trop permissif.</p>
+    </div>
+    <div class="card">
+      <h3>Groupe ADMINS</h3>
+      <p>Prod <strong>et</strong> sauvegarde sous le même groupe → aucune séparation des tâches.</p>
+    </div>
+  </div>
+  <p class="lead" style="margin-top:.9em">Requête : <code>(:User)-[:MEMBER_OF]-&gt;(:Group)-[:HAS_ACCESS_TO]-&gt;(:Machine {criticality:'critical'})</code></p>
+  <aside class="notes"><b>Marin —</b> On analyse maintenant les <b>droits</b>, avec les relations ADMIN_OF, MEMBER_OF et HAS_ACCESS_TO. Trois problèmes ressortent. <span class="cue">(le plus grave en premier)</span> D'abord <b>charlie</b> : il est administrateur des <b>quatre</b> serveurs. C'est un <b>point de défaillance unique</b> — si son compte est volé, tout tombe d'un coup, sans même avoir besoin des chemins réseau. Ensuite le groupe <b>DEV</b> qui a un accès direct à la base de <b>production</b> : un développeur n'a pas à toucher la prod, c'est une violation du moindre privilège. Enfin le groupe ADMINS qui gère à la fois la prod et les sauvegardes — pas de séparation. Tout ça, on l'a sorti avec une seule requête Cypher qui traverse users → groupes → machines critiques. Rayan pour la synthèse de l'attaque.</aside>
+</section>
+
+<!-- 15. KILL CHAIN (Rayan) -->
+<section class="slide" data-speaker="rayan" data-title="Kill chain">
+  <span class="kicker">Le scénario complet</span>
+  <h1>Du phishing au domaine — en 4 temps</h1>
+  <div class="grid cols-2" style="align-items:start">
+    <div>
+      <ul style="list-style:none;padding:0">
+        <li style="margin:.5em 0"><span class="pill p-low">1</span> <strong>PC-ALICE</strong> compromis par <span class="warn">phishing</span> (entrée)</li>
+        <li style="margin:.5em 0"><span class="pill p-med">2</span> Pivot → <strong>SRV-WEB</strong> via <span class="danger">Log4Shell</span> (10)</li>
+        <li style="margin:.5em 0"><span class="pill p-high">3</span> Pivot → <strong>SRV-DB</strong> : base clients + <span class="danger">secrets applicatifs</span></li>
+        <li style="margin:.5em 0"><span class="pill p-crit">4</span> Pivot → <strong>DC-01</strong> via <span class="danger">Zerologon</span> (10) = <strong>domaine tombé</strong></li>
+        <li style="margin:.5em 0"><span class="pill p-crit">4′</span> Pivot → <strong>NAS-BACKUP</strong> = plus de restauration</li>
+      </ul>
+    </div>
+    <div class="card center" style="border-color:var(--danger);align-self:center">
+      <p class="lead">Depuis un poste RH « sans intérêt »</p>
+      <div class="big danger">Game<br>Over</div>
+      <p style="margin-top:.5em">Domaine + données + sauvegardes</p>
+    </div>
+  </div>
+  <aside class="notes"><b>Rayan —</b> On récapitule le scénario complet, la « kill chain ». <span class="cue">(raconter comme une histoire, rythme)</span> Temps 1 : l'attaquant piège Alice par phishing, il est sur PC-ALICE. Temps 2 : il rebondit sur le serveur web en exploitant Log4Shell. Temps 3 : de là il atteint la base de données — il a déjà les <b>données clients et les secrets applicatifs</b>. Temps 4 : il exploite Zerologon sur le contrôleur de domaine et devient <b>administrateur du domaine entier</b> ; et en bonus il atteint le NAS de sauvegarde, donc l'entreprise ne peut même plus <b>restaurer</b>. <span class="cue">(conclure fort)</span> Bilan : parti d'un poste RH « sans importance », on arrive à un <b>Game Over</b> total. Voilà pourquoi ce genre de cartographie est essentiel. Passons aux solutions.</aside>
+</section>
+
+<!-- 16. RECOMMANDATIONS (Rayan) -->
+<section class="slide" data-speaker="rayan" data-title="Recommandations">
+  <span class="kicker">Étape 6 — Défendre</span>
+  <h1>Recommandations de sécurité</h1>
+  <div class="grid cols-2" style="align-items:start">
+    <div class="card">
+      <h3 class="accent">Casser les chemins</h3>
+      <ul>
+        <li><strong>Segmenter</strong> : couper <code>SRV-DB → DC-01</code></li>
+        <li><strong>Isoler</strong> postes / serveurs (VLAN)</li>
+        <li>Filtrer les services inutiles (MongoDB, SMB, RDP)</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3 class="accent2">Corriger &amp; durcir</h3>
+      <ul>
+        <li>Patcher <strong>Log4Shell</strong> (SRV-WEB) &amp; <strong>Zerologon</strong> (DC-01)</li>
+        <li><strong>Moindre privilège</strong> : retirer DEV → SRV-DB</li>
+        <li>Séparer les comptes admin (fin du SPOF charlie), <strong>MFA</strong></li>
+        <li>Superviser la latéralisation (SIEM)</li>
+      </ul>
+    </div>
+  </div>
+  <p class="lead" style="margin-top:.8em">Le graphe permet de <strong>prioriser</strong> : on corrige d'abord ce qui casse le plus de chemins.</p>
+  <aside class="notes"><b>Rayan —</b> Nos recommandations, en deux familles. <span class="cue">(gauche)</span> D'abord <b>casser les chemins</b> par la segmentation réseau — en particulier couper le lien direct entre la base et le contrôleur de domaine — et isoler les postes des serveurs. Ensuite <b>corriger et durcir</b> : patcher les deux failles à 10, appliquer le <b>moindre privilège</b> en retirant l'accès du groupe DEV à la prod, et casser le point unique charlie avec des comptes admin séparés et du MFA. <span class="cue">(le message clé du projet)</span> Mais le vrai apport du graphe, c'est la <b>priorisation</b> : au lieu de tout corriger à l'aveugle, on corrige d'abord ce qui <b>casse le plus de chemins</b>. Et ça, on peut le prouver — Marin va faire la démo avant/après.</aside>
+</section>
+
+<!-- 17. AVANT/APRES (Marin) -->
+<section class="slide" data-speaker="marin" data-title="Avant / Après">
+  <span class="kicker">Bonus — Preuve par la simulation</span>
+  <h1>Avant / après segmentation</h1>
+  <div class="grid cols-2">
+    <div class="card" style="border-color:rgba(225,29,72,.4)">
+      <h3 class="danger">Avant</h3>
+      <div class="schema" style="font-size:14px">PC-ALICE ─► SRV-WEB ─► SRV-DB ─► DC-01</div>
+      <p style="margin-top:.5em">Requête chemin PC-ALICE → DC-01 :</p>
+      <div class="big danger stat">1 chemin</div>
+    </div>
+    <div class="card" style="border-color:rgba(5,150,105,.45)">
+      <h3 class="ok">Après (couper SRV-DB → DC-01)</h3>
+      <div class="schema" style="font-size:14px">PC-ALICE ─► SRV-WEB ─► SRV-DB   <span style="color:#fda4b4">✕</span>  DC-01</div>
+      <p style="margin-top:.5em">Même requête :</p>
+      <div class="big ok stat">0 chemin</div>
+    </div>
+  </div>
+  <p class="lead" style="margin-top:.8em"><strong>Une seule</strong> action de segmentation neutralise l'accès au contrôleur de domaine.</p>
+  <aside class="notes"><b>Marin —</b> Et voici la démonstration, un de nos bonus. On prend notre recommandation numéro un : couper le lien réseau entre SRV-DB et le contrôleur de domaine. <span class="cue">(montrer les deux chiffres)</span> <b>Avant</b> : la requête « chemin de PC-ALICE vers DC-01 » renvoie <b>1 chemin</b>. On supprime la relation avec une seule commande Cypher — <code>DELETE</code> — puis on relance <b>exactement la même requête</b> : <b>0 chemin</b>. Le contrôleur de domaine devient inatteignable depuis le poste compromis. <span class="cue">(conclure)</span> C'est toute la valeur de l'approche graphe : on peut <b>simuler une mesure de sécurité et mesurer son effet</b> avant même de la déployer. Romain, les livrables.</aside>
+</section>
+
+<!-- 18. LIVRABLES (Romain) -->
+<section class="slide" data-speaker="romain" data-title="Livrables">
+  <span class="kicker">Ce qu'on rend</span>
+  <h1>Livrables &amp; validation</h1>
+  <div class="grid cols-2" style="align-items:start">
+    <div>
+      <table>
+        <tr><th>Fichier</th><th>Contenu</th></tr>
+        <tr><td><code>01_creation_noeuds.cypher</code></td><td>nœuds + contraintes</td></tr>
+        <tr><td><code>02_creation_relations.cypher</code></td><td>36 relations</td></tr>
+        <tr><td><code>03_requetes_analyse.cypher</code></td><td>explo + analyse + bonus</td></tr>
+        <tr><td><code>rapport_analyse.md</code></td><td>rapport cyber complet</td></tr>
+        <tr><td><code>validation.py</code></td><td>tests automatiques</td></tr>
+      </table>
+    </div>
+    <div class="card" style="border-color:rgba(5,150,105,.45)">
+      <h3 class="ok">Tout est testé ✔</h3>
+      <p>Un script Python rejoue chaque requête et <strong>vérifie les résultats</strong> (chemins, scores, comptes).</p>
+      <div class="schema" style="font-size:12px;margin-top:.4em">Relations totales : 36  -> OK
+Chemin PC-ALICE->DC-01 : OK
+Machines critiques     : OK
+TOUTES LES ASSERTIONS PASSEES</div>
+    </div>
+  </div>
+  <aside class="notes"><b>Romain —</b> Côté livrables, tout est fourni : les <b>trois scripts Cypher</b> — nœuds, relations, requêtes d'analyse avec les bonus — le <b>rapport d'analyse cyber</b> complet en Markdown, et un <b>script Python de validation</b>. <span class="cue">(insister sur « testé et approuvé »)</span> Ce dernier point est important : on ne s'est pas contentés d'écrire des requêtes en espérant qu'elles marchent. Le script Python <b>reconstruit le même graphe et rejoue chaque analyse</b>, puis vérifie automatiquement que les résultats sont bons — 36 relations, le chemin vers le DC, les machines critiques. Toutes les assertions passent. Donc tout ce qu'on vous a montré est <b>reproductible et vérifié</b>. Rayan pour conclure.</aside>
+</section>
+
+<!-- 19. CONCLUSION (Rayan) -->
+<section class="slide" data-speaker="rayan" data-title="Conclusion">
+  <span class="kicker">Conclusion</span>
+  <h1>Ce qu'on retient</h1>
+  <div class="grid cols-3">
+    <div class="card"><h3 class="accent">1 · Le graphe voit</h3><p>D'un poste RH au domaine en <strong>3 sauts</strong>. Ce qu'un inventaire statique ne montre pas.</p></div>
+    <div class="card"><h3 class="accent2">2 · La position = risque</h3><p>SRV-DB, pivot sans CVE, est pourtant central. Le risque n'est pas que dans les failles.</p></div>
+    <div class="card"><h3 class="ok">3 · On peut prioriser</h3><p>Une action ciblée casse le chemin. Simuler avant de déployer.</p></div>
+  </div>
+  <p style="margin-top:1em;font-size:clamp(16px,2vw,26px)">Neo4j + Cypher = <strong>cartographier · questionner · simuler · prioriser</strong> la défense.</p>
+  <aside class="notes"><b>Rayan —</b> Pour conclure, trois enseignements. <span class="cue">(compter sur les doigts)</span> Un : le graphe <b>rend visible</b> ce qu'un simple inventaire ne montre pas — d'un poste anodin au contrôleur de domaine en trois sauts. Deux : le risque d'une machine tient autant à sa <b>position</b> qu'à ses vulnérabilités, l'exemple de SRV-DB le prouve. Trois : on peut <b>prioriser et simuler</b> les défenses, au lieu de tout corriger au hasard. En une phrase, Neo4j nous a permis de cartographier, questionner, simuler et prioriser la défense. C'est exactement la démarche d'un analyste cyber. Merci.</aside>
+</section>
+
+<!-- 20. MERCI (Tous) -->
+<section class="slide center" data-speaker="tous" data-title="Merci">
+  <span class="kicker">Groupe 7 — Marin · Romain · Rayan</span>
+  <h1 class="glow">Merci — questions ?</h1>
+  <p class="sub">CyberCorp · Cartographie &amp; chemins d'attaque · Neo4j &amp; Cypher</p>
+  <div class="authors" style="justify-content:center">
+    <div class="a"><span class="dot" style="background:#2563eb"></span> Rayan</div>
+    <div class="a"><span class="dot" style="background:#7c3aed"></span> Marin</div>
+    <div class="a"><span class="dot" style="background:#059669"></span> Romain</div>
+  </div>
+  <aside class="notes"><b>Tous —</b> On vous remercie de votre attention, on est prêts à répondre à vos questions. <span class="cue">(Q/R anticipées)</span> — « Pourquoi les flèches orientées ? » : parce qu'un poste initie une connexion, l'inverse n'est pas forcément vrai ; ça évite les faux chemins. — « Neo4j en vrai ? » : Community Edition en local, requêtes dans Neo4j Browser. — « Différence avec BloodHound ? » : même principe (graphe de chemins d'attaque), en version pédagogique et manuelle. — « Et si plusieurs machines compromises ? » : on change juste le nœud de départ de la requête, le modèle ne bouge pas.</aside>
+</section>
+
+</div>
+
+<!-- inline notes fallback -->
+<div id="notes">
+  <div class="nh"><span>🎤 Notes orateur</span><span id="notes-speaker"></span></div>
+  <div class="nbody" id="notes-body"></div>
+</div>
+
+<!-- presenter window mount -->
+<div id="presenter"></div>
+
+<!-- footer -->
+<div id="foot">
+  <div class="who">
+    <span id="speaker-badge" class="badge speak rayan">Rayan</span>
+    <span id="slide-title"></span>
+  </div>
+  <div id="count">01 / 20</div>
+</div>
+
+<script>
+(function(){
+  var slides = Array.prototype.slice.call(document.querySelectorAll('.slide'));
+  var N = slides.length;
+  var speakerNames = {rayan:'Rayan', marin:'Marin', romain:'Romain', tous:"Toute l'équipe"};
+  var pad = function(n){ return (n<10?'0':'')+n; };
+  // data model shared by both modes
+  var DATA = slides.map(function(s){
+    var note = s.querySelector('.notes');
+    return { title:s.getAttribute('data-title')||'', speaker:s.getAttribute('data-speaker')||'rayan',
+             notes: note? note.innerHTML : '<em>Pas de note.</em>' };
+  });
+  var isPresenter = /presenter/.test(location.hash);
+
+  /* ============================================================
+     MODE PRESENTATEUR (2e page/fenetre)
+     ============================================================ */
+  if(isPresenter){
+    document.body.classList.add('is-presenter');
+    document.title = 'Vue présentateur — CyberCorp';
+    var cur = 0, t0 = Date.now(), paused=false, pausedAcc=0;
+    var el = document.getElementById('presenter');
+    el.innerHTML =
+      '<div class="pv-top">'+
+        '<div class="ttl">🎤 Vue <span>présentateur</span> — CyberCorp</div>'+
+        '<div class="pv-clocks">'+
+          '<div><div class="lbl">Heure</div><div class="val" id="pv-clock">--:--</div></div>'+
+          '<div><div class="lbl">Temps écoulé</div><div class="val" id="pv-elapsed">00:00</div></div>'+
+          '<button class="pv-btn" id="pv-prev">←</button>'+
+          '<button class="pv-btn" id="pv-next">→</button>'+
+          '<button class="pv-btn" id="pv-reset">⟲</button>'+
+          '<button class="pv-btn" id="pv-pause">❚❚</button>'+
+        '</div>'+
+      '</div>'+
+      '<div class="pv-wrap">'+
+        '<div class="pv-cur">'+
+          '<span class="pv-num" id="pv-num">01 / '+pad(N)+'</span>'+
+          '<h2 id="pv-title"></h2>'+
+          '<span class="pv-badge" id="pv-badge"></span>'+
+        '</div>'+
+        '<div class="pv-notes" id="pv-notes"></div>'+
+      '</div>';
+
+    function renderPV(){
+      document.getElementById('pv-num').textContent = pad(cur+1)+' / '+pad(N);
+      var d = DATA[cur];
+      document.getElementById('pv-title').textContent = d.title;
+      var b = document.getElementById('pv-badge');
+      b.textContent = speakerNames[d.speaker]||d.speaker;
+      b.className = 'pv-badge pv-b-'+d.speaker;
+      document.getElementById('pv-notes').innerHTML = d.notes;
+    }
+    function send(msg){ try{ if(window.opener && !window.opener.closed) window.opener.postMessage(msg,'*'); }catch(e){} }
+    document.getElementById('pv-prev').onclick = function(){ send({t:'nav',dir:-1}); };
+    document.getElementById('pv-next').onclick = function(){ send({t:'nav',dir:1}); };
+    document.getElementById('pv-reset').onclick = function(){ t0=Date.now(); pausedAcc=0; paused=false; document.getElementById('pv-pause').textContent='❚❚'; };
+    document.getElementById('pv-pause').onclick = function(){
+      paused=!paused;
+      if(paused){ pausedAcc += Date.now()-t0; this.textContent='▶'; }
+      else { t0=Date.now(); this.textContent='❚❚'; }
+    };
+    document.addEventListener('keydown', function(e){
+      if(e.key==='ArrowRight'||e.key===' '){ e.preventDefault(); send({t:'nav',dir:1}); }
+      else if(e.key==='ArrowLeft'){ e.preventDefault(); send({t:'nav',dir:-1}); }
+    });
+    window.addEventListener('message', function(e){
+      var d=e.data||{}; if(d.t==='sync'){ cur=d.i; renderPV(); }
+    });
+    setInterval(function(){
+      var now=new Date();
+      document.getElementById('pv-clock').textContent = pad(now.getHours())+':'+pad(now.getMinutes());
+      var ms = pausedAcc + (paused?0:(Date.now()-t0));
+      var s=Math.floor(ms/1000);
+      document.getElementById('pv-elapsed').textContent = pad(Math.floor(s/60))+':'+pad(s%60);
+    }, 500);
+    renderPV();
+    // demande la position actuelle au deck
+    send({t:'hello'});
+    return;
+  }
+
+  /* ============================================================
+     MODE PRESENTATION (deck principal)
+     ============================================================ */
+  var i=0, presenterWin=null, inlineOn=false;
+  var bar=document.getElementById('bar'), count=document.getElementById('count');
+  var badge=document.getElementById('speaker-badge'), titleEl=document.getElementById('slide-title');
+  var notesBox=document.getElementById('notes'), notesBody=document.getElementById('notes-body'),
+      notesSpeaker=document.getElementById('notes-speaker');
+
+  function sendSync(){
+    if(presenterWin && !presenterWin.closed){
+      try{ presenterWin.postMessage({t:'sync', i:i, n:N}, '*'); }catch(e){}
+    }
+  }
+  function render(){
+    slides.forEach(function(s,k){ s.classList.toggle('active', k===i); });
+    var d = DATA[i];
+    badge.className='badge speak '+d.speaker;
+    badge.textContent=speakerNames[d.speaker]||d.speaker;
+    titleEl.textContent=d.title;
+    count.textContent=pad(i+1)+' / '+pad(N);
+    bar.style.width=((i)/(N-1)*100)+'%';
+    notesBody.innerHTML=d.notes;
+    notesSpeaker.textContent='· '+(speakerNames[d.speaker]||d.speaker);
+    window.location.hash='slide-'+(i+1);
+    sendSync();
+  }
+  function go(n){ i=Math.max(0,Math.min(N-1,n)); render(); }
+  function next(){ go(i+1); } function prev(){ go(i-1); }
+
+  function openPresenter(){
+    // si deja ouverte -> fermer (toggle)
+    if(presenterWin && !presenterWin.closed){ presenterWin.close(); presenterWin=null; return; }
+    var url=location.href.split('#')[0]+'#presenter';
+    presenterWin=window.open(url,'cybercorp_presenter','width=980,height=760');
+    if(!presenterWin){ toggleInline(); return; }   // popup bloquee -> fallback inline
+    setTimeout(sendSync, 400);
+  }
+  function toggleInline(){
+    inlineOn=!inlineOn; notesBox.classList.toggle('on',inlineOn);
+  }
+
+  var overview=false;
+  function toggleOverview(){ overview=!overview; document.body.classList.toggle('overview',overview); }
+
+  document.addEventListener('keydown', function(e){
+    var k=e.key;
+    if(k==='ArrowRight'||k==='PageDown'||k===' '){ e.preventDefault(); next(); }
+    else if(k==='ArrowLeft'||k==='PageUp'){ e.preventDefault(); prev(); }
+    else if(k==='Home'){ go(0); } else if(k==='End'){ go(N-1); }
+    else if(k==='n'||k==='N'){ openPresenter(); }
+    else if(k==='f'||k==='F'){
+      if(!document.fullscreenElement){ document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen(); }
+      else{ document.exitFullscreen&&document.exitFullscreen(); }
+    }
+    else if(k==='o'||k==='O'){ toggleOverview(); }
+    else if(k==='h'||k==='H'){ document.body.classList.toggle('hud-off'); }
+    else if(/^[0-9]$/.test(k)){ jumpBuf(k); }
+  });
+
+  var buf='',bufTimer=null;
+  function jumpBuf(d){ buf+=d; clearTimeout(bufTimer);
+    bufTimer=setTimeout(function(){ var n=parseInt(buf,10); if(!isNaN(n)) go(n-1); buf=''; },500); }
+
+  document.getElementById('deck').addEventListener('click', function(e){
+    if(overview) return;
+    if(e.clientX < window.innerWidth*0.28) prev(); else next();
+  });
+  slides.forEach(function(s,k){ s.addEventListener('click', function(){ if(overview){ toggleOverview(); go(k);} }); });
+
+  // messages venant de la fenetre presentateur
+  window.addEventListener('message', function(e){
+    var d=e.data||{};
+    if(d.t==='hello'){ sendSync(); }
+    else if(d.t==='nav'){ if(typeof d.to==='number') go(d.to); else if(d.dir) go(i+d.dir); }
+  });
+  window.addEventListener('beforeunload', function(){ if(presenterWin&&!presenterWin.closed) presenterWin.close(); });
+
+  document.body.classList.add('hud-off');   // barre du bas cachee au demarrage
+  var m=/slide-(\d+)/.exec(window.location.hash);
+  if(m){ i=Math.max(0,Math.min(N-1,parseInt(m[1],10)-1)); }
+  render();
+})();
+</script>
+
+<style>
+  /* Overview grid (touche O) */
+  body.overview #deck{position:fixed;inset:0;overflow:auto;display:grid;
+    grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;padding:20px;background:var(--bg2)}
+  body.overview .slide{position:relative;inset:auto;display:flex!important;opacity:1;animation:none;
+    transform:scale(1);height:172px;overflow:hidden;border:1px solid var(--line);border-radius:12px;
+    padding:16px 18px;cursor:pointer;pointer-events:auto;background:#fff;box-shadow:var(--shadow-sm)}
+  body.overview .slide:hover{border-color:var(--accent);box-shadow:var(--shadow)}
+  body.overview .slide > *{opacity:1!important;animation:none!important}
+  body.overview .slide h1{font-size:20px;margin:.1em 0}
+  body.overview .slide .grid,body.overview .slide pre,body.overview .slide table,
+  body.overview .slide .schema,body.overview .slide .chain,body.overview .slide .authors{display:none!important}
+  body.overview .slide .kicker{font-size:10px}
+  body.overview #foot,body.overview #bar,body.overview #notes{display:none}
+</style>
+</body>
+</html>
